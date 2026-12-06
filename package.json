@@ -1,0 +1,49 @@
+{
+  "name": "dsh-code-search",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "按符号块返回的代码搜索：命中行扩展成完整函数/类体，而不是孤立的一行。",
+  "main": "index.js",
+  "bin": {
+    "code-search": "./bin/code-search.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./cli": "./src/cli.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "bin",
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "code-search"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/symbols.test.mjs tests/aggregate.test.mjs tests/integration.test.mjs tests/resolve-binary.test.mjs tests/inject.test.mjs tests/args.test.mjs tests/cli.test.mjs"
+  }
+}

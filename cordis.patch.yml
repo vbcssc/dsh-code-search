@@ -1,0 +1,11 @@
+# bundle 层：把插件行插进装配树。
+#
+# 当本包被列进 profile 的 `dsh.profile.bundles`，装配器会读这一层，把下面这条 entry
+# 插进根条目表，`code_search` 工具随之注册。
+#
+# 桌面版（Electron）的 profile 由应用独占、CLI 装不进去，改用 profile 顶层 patch 里
+# 一条等价的 `- insert:`，name 写成 `dsh-code-search`（已 `link:` 进该 profile）。
+- insert:
+    - id: code-search
+      name: dsh-code-search
+      config: {}
