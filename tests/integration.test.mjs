@@ -318,3 +318,38 @@ test('C 文件：void 函数被扩展成完整函数体，而不是上下文窗�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('maxBlockLines 按次放宽后，长函数不再被截断', { skip: RG === undefined }, async () => {
+  // 真实案例：140 行的函数在 120 行上限下被裁掉最后 20 行。放宽后必须一行不缺。
+  const dir = mkdtempSync(join(tmpdir(), 'cs-clip-'))
+  try {
+    const body = ['export function longOne() {']
+    for (let i = 0; i < 140; i++) body.push(`  const v${i} = ${i}`)
+    body.push('  return LAST_LINE_MARKER', '}')
+    writeFileSync(join(dir, 'long.ts'), body.join('\n'), 'utf8')
+
+    const ctx = makeCtx(dir)
+    const base = {
+      ctx,
+      exec: { signal: new AbortController().signal, agent: { session: { header: { id: 'test' } } } },
+      caps: {
+        maxBlocks: 40, maxBlockLines: 120, contextLines: 6, maxFiles: 40,
+        rawOutputMaxBytes: 20_000_000, timeoutMs: 30_000, graceMs: 3_000,
+        stderrMaxBytes: 65_536, maxSymbolsPerFile: 60,
+      },
+      command: 'rg',
+    }
+
+    // 默认 120：被截断，末行不在
+    const clipped = await executeSearch({ ...base, input: { pattern: 'longOne' } })
+    assert.match(clipped.text, /省略第 \d+-\d+ 行/)
+    assert.doesNotMatch(clipped.text, /LAST_LINE_MARKER/)
+
+    // 放宽到 400：完整
+    const full = await executeSearch({ ...base, input: { pattern: 'longOne', maxBlockLines: 400 } })
+    assert.doesNotMatch(full.text, /省略第/)
+    assert.match(full.text, /LAST_LINE_MARKER/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

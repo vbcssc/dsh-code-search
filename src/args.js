@@ -16,7 +16,10 @@ import { ArgsError } from './errors.js'
  */
 export const DEFAULTS = {
   maxBlocks: 40,
-  maxBlockLines: 120,
+  // 400 而不是更小的值：实测一个 140 行的函数在 120 行上限下被裁掉最后 20 行，
+  // 只省下 12% 体积却损失了完整性——那个交换是亏的。400 能装下绝大多数函数与
+  // 中等规模的类，真正的超大块（500 行以上）才截断，并给出可照做的分段读取区间。
+  maxBlockLines: 400,
   contextLines: 6,
   maxFiles: 40,
   rawOutputMaxBytes: 20_000_000,
@@ -85,12 +88,22 @@ export function parseArgs(raw, caps = DEFAULTS) {
   }
   const view = raw?.view ?? 'blocks'
   if (view !== 'blocks' && view !== 'overview') issues.push('view 必须是 "blocks" 或 "overview"')
+  // 按次覆盖单块行数上限：读超大类或长函数时要的是全文。
+  let maxBlockLines
+  if (raw?.maxBlockLines !== undefined) {
+    if (typeof raw.maxBlockLines !== 'number' || !Number.isInteger(raw.maxBlockLines) || raw.maxBlockLines < 1) {
+      issues.push('maxBlockLines 必须是正整数')
+    } else {
+      maxBlockLines = raw.maxBlockLines
+    }
+  }
   if (issues.length > 0) throw new ArgsError(issues)
   return {
     pattern,
     ...path !== undefined ? { path } : {},
     ...include !== undefined ? { include } : {},
     view,
+    ...maxBlockLines !== undefined ? { maxBlockLines } : {},
     fixedStrings: raw?.fixedStrings === true,
     // 三态保留：不传时省略（走 rg 默认的区分大小写），显式 false 才是"忽略大小写"。
     // 压成布尔会把"没要求"和"要求忽略"混成同一件事。

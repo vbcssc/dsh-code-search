@@ -67,3 +67,18 @@ test('rg 端到端：caseSensitive:false 让大写标识符可被小写 pattern 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('maxBlockLines 可由调用方按次覆盖', () => {
+  // 真实需求：一个 140 行的函数在默认 120 行上限下被裁掉最后 20 行，
+  // 只省 12% 体积却损失完整性。调用方要能按次放宽。
+  assert.equal(parseArgs({ pattern: 'x', maxBlockLines: 999 }).maxBlockLines, 999)
+  // 不传时省略，由 caps 决定，不写死一个值进 input。
+  assert.equal(parseArgs({ pattern: 'x' }).maxBlockLines, undefined)
+})
+
+test('maxBlockLines 拒绝非正整数', () => {
+  assert.throws(() => parseArgs({ pattern: 'x', maxBlockLines: 0 }), /正整数/)
+  assert.throws(() => parseArgs({ pattern: 'x', maxBlockLines: -1 }), /正整数/)
+  assert.throws(() => parseArgs({ pattern: 'x', maxBlockLines: 1.5 }), /正整数/)
+  assert.throws(() => parseArgs({ pattern: 'x', maxBlockLines: '100' }), /正整数/)
+})

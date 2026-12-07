@@ -261,6 +261,8 @@ async function executeBlocks(context) {
 
   const normalized = run.hits.map(hit => ({ ...hit, path: toDisplayPath(hit.path, run.workdir) }))
   const group = groupByFile(normalized)
+  // 调用方可以按次放宽单块行数：读一个超大类时要的是全文，而不是配置里的默认上限。
+  const maxBlockLines = input.maxBlockLines ?? caps.maxBlockLines
 
   const blocks = []
   let truncated = false
@@ -274,7 +276,7 @@ async function executeBlocks(context) {
       lines,
       hitLines,
       contextLines: caps.contextLines,
-      maxBlockLines: caps.maxBlockLines,
+      maxBlockLines,
     })
     for (const block of fileBlocks) {
       if (blocks.length >= caps.maxBlocks) { truncated = true; break }
@@ -369,6 +371,11 @@ const PARAMETERS = {
       type: 'boolean',
       description: '省略则区分大小写（ripgrep 默认）。设 false 忽略大小写，设 true 强制区分。'
         + '当小写 pattern 需要匹配 CamelCase 标识符时用它。',
+    },
+    maxBlockLines: {
+      type: 'integer',
+      description: '单个代码块正文的行数上限，默认 400。超过才截断：保留声明头与命中附近，'
+        + '中间插入「省略第 a-b 行」并列出省掉的符号名。要拿一个超大类或长函数的全部内容时调大它。',
     },
   },
 }

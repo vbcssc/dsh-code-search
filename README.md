@@ -79,6 +79,7 @@ Rust、Ruby。
 | `view?` | `blocks`（默认）或 `overview` |
 | `fixedStrings?` | 把 `pattern` 当字面量而不是正则 |
 | `caseSensitive?` | 省略时区分大小写（rg 默认）；`false` 忽略大小写；`true` 强制区分 |
+| `maxBlockLines?` | 覆盖配置里的单块行数上限。读超大类或长函数、要拿全文时调大它 |
 
 ## 命令行用法（不用 dsh 也能跑）
 
@@ -174,7 +175,7 @@ node -e "require('fs').symlinkSync('D:/path/to/dsh-code-search','node_modules/ds
 |---|---|---|
 | `command` | `rg` | rg 可执行文件名或绝对路径 |
 | `maxBlocks` | `40` | 单次调用内联返回的最大块数 |
-| `maxBlockLines` | `120` | 单块正文行数上限，超出则保留声明头 + 命中附近并用省略标注断开 |
+| `maxBlockLines` | `400` | 单块正文行数上限，超出则保留声明头 + 命中附近并用省略标注断开。调用方可按次用同名参数覆盖 |
 | `contextLines` | `6` | 命中不属于任何符号时，上下各取多少行 |
 | `maxFiles` | `40` | 单次调用最多展开多少个文件 |
 | `maxSymbolsPerFile` | `60` | `overview` 每文件最多列多少符号 |
