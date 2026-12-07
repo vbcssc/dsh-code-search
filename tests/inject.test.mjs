@@ -98,10 +98,12 @@ test('工具描述自足：模型可见的用法信息都在 description 里', (
     assert.ok(d.length > 300, `描述太短，可能仍依赖 section 补充：${d.length} 字符`)
     // 中文工具描述
     assert.match(d, /[\u4e00-\u9fa5]/)
-    // 必须覆盖：用途、何时不用、用法
-    assert.match(d, /何时使用/)
-    assert.match(d, /何时不用/)
-    assert.match(d, /用法/)
+    // 必须覆盖三个维度：它是什么、什么时候不该用、怎么用。
+    // 验证的是内容，不是小标题的字面 —— 标题措辞可以随风格调整，但少了任一块
+    // 模型就得靠猜。
+    assert.match(d, /首选工具|读懂代码/, '缺少"这是什么/何时首选"的说明')
+    assert.match(d, /什么时候不用|何时不用/, '缺少"什么时候不用它"的说明')
+    assert.match(d, /用法/, '缺少用法说明')
     // 必须提到关键参数
     assert.match(d, /pattern/)
     assert.match(d, /overview/)
