@@ -20,7 +20,9 @@ export const DEFAULTS = {
   // 只省下 12% 体积却损失了完整性——那个交换是亏的。400 能装下绝大多数函数与
   // 中等规模的类，真正的超大块（500 行以上）才截断，并给出可照做的分段读取区间。
   maxBlockLines: 400,
-  contextLines: 6,
+  // 非函数内容（import、常量、测试回调里的一行）上下各显示多少行。
+  // 5 行足够看清这行属于哪个块、前后接了什么，又不至于把结果撑成整屏代码。
+  contextLines: 5,
   maxFiles: 40,
   rawOutputMaxBytes: 20_000_000,
   timeoutMs: 30_000,

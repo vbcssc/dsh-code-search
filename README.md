@@ -64,7 +64,7 @@ packages/core/tools/src/schema.ts:555-633 (defineTool, function)
 | Solidity | `.sol` | brace | `contract`/`library`/`interface`、`function` |
 | Nim | `.nim` | indent | `proc`/`func`/`method` 等、`type X = object` |
 | CoffeeScript | `.coffee` | indent | `name = (args) ->`、`class` |
-| 其他 | 任意 | — | 不做符号探测，退回命中行上下 6 行 |
+| 其他 | 任意 | — | 不做符号探测，退回命中行上下 5 行 |
 
 实测已确认可正确扩展成完整函数体：TypeScript、Python、Go、Java、Kotlin、C、PHP、
 Rust、Ruby。
@@ -176,7 +176,7 @@ node -e "require('fs').symlinkSync('D:/path/to/dsh-code-search','node_modules/ds
 | `command` | `rg` | rg 可执行文件名或绝对路径 |
 | `maxBlocks` | `40` | 单次调用内联返回的最大块数 |
 | `maxBlockLines` | `400` | 单块正文行数上限，超出则保留声明头 + 命中附近并用省略标注断开。调用方可按次用同名参数覆盖 |
-| `contextLines` | `6` | 命中不属于任何符号时，上下各取多少行 |
+| `contextLines` | `5` | 命中不属于任何符号时，上下各取多少行 |
 | `maxFiles` | `40` | 单次调用最多展开多少个文件 |
 | `maxSymbolsPerFile` | `60` | `overview` 每文件最多列多少符号 |
 | `rawOutputMaxBytes` | `20000000` | 原始 rg 输出上限，超出报 `OUTPUT_OVERFLOW` |
@@ -193,7 +193,8 @@ node -e "require('fs').symlinkSync('D:/path/to/dsh-code-search','node_modules/ds
 
 ## 边界（这些是有意为之的取舍）
 
-- **符号边界是启发式，不是语法分析。** 字符串里的花括号已跳过（含块注释），但模板字符串插值、宏拼接的声明仍可能让边界偏。每条结果带 `matchedBy` 说明是 `declaration`（命中行本身是定义）、`enclosing`（归到外层符号）还是 `context`（无符号，退回上下文窗口）。
+- **符号边界是启发式，不是语法分析。** 字符串里的花括号已跳过（含块注释），但模板字符串插值、宏拼接的声明仍可能让边界偏。每条结果带 `matchedBy` 说明这块是怎么定的：`declaration`（命中行本身是定义）、`enclosing`（归到外层符号）、`statement`（原样返回那条单行语句）、`context`（连语句边界都判断不了，退回上下文窗口）。
+- **无符号命中以语句为锚，再向上下各扩 `contextLines` 行。** 顶层 import、常量赋值、测试回调里的一行，先判断它是否构成完整语句（括号在行内平衡、不以续行符号结尾），是则把那一条语句作为窗口中心，否则以命中行为中心；两种情形都向上下各扩 5 行，让模型看清这行前后接了什么。标记区分边界依据：`语句` 表示语句识别成功，`无符号` 表示连语句边界都判断不出。跨行语句（花括号 import、多行对象字面量、折行参数表）靠这 5 行覆盖，把一条语句切一半比多给几行上下文更糟。
 - **返回类型可以带多个词，但只认标识符序列。** `static void f()`、`const char *f()`、`unsigned int f()` 都能识别；函数指针返回类型（`int (*f(void))(int)`）和属性宏前缀（`__attribute__((x)) void f()`）不保证。
 - **`typedef` 结构体分两种形态。** 具名的 `typedef struct Foo {` 取 `Foo`；匿名的 `typedef struct { ... } Alias_t;` 名字在闭括号行上，由闭括号解析出 `Alias_t`。多个声明符（`} A, *B;`）只取第一个。取不到别名时显示 `(anonymous)`，不编造名字。非结构体的 `typedef int myint;` 不产生符号。
 - **`void` 的两面按行尾分号区分。** C 里 `void f(int)` 是函数定义（后面跟 `{`），JS 里 `void f(x);` 是表达式语句。判据是去掉行尾注释后是否收在 `;` 上。

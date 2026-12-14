@@ -72,7 +72,11 @@ export function renderBlock(block, options = {}) {
 export function blockHeader(block) {
   const location = `${block.path}:${block.startLine}-${block.endLine}`
   if (block.symbol === null || block.symbol === undefined) {
-    return `${location}（顶层上下文）`
+    // `statement` 是原样返回的那一条语句，`context` 是连语句边界都判断不了的
+    // 上下文窗口。两者都不是符号，但前者本身就是完整内容，后者只是附近几行。
+    return block.matchedBy === 'statement'
+      ? `${location}（语句）`
+      : `${location}（无符号，仅上下文）`
   }
   const kind = block.kind === null || block.kind === undefined ? '' : `，${block.kind}`
   return `${location}（${block.symbol}${kind}）`
@@ -144,7 +148,7 @@ export function renderBlocks(input) {
   const index = []
   for (const [path, group] of byFile) {
     const entries = group.map(block => block.symbol === null
-      ? `  ${block.startLine}-${block.endLine}（顶层）`
+      ? `  ${block.startLine}-${block.endLine}${block.matchedBy === 'statement' ? '（语句）' : '（无符号）'}`
       : `  ${block.symbol} (${block.startLine}-${block.endLine})`)
     index.push(`${path}\n${entries.join('\n')}`)
   }

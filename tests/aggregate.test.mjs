@@ -50,22 +50,56 @@ test('不同函数的命中各自成块', () => {
   assert.deepEqual(blocks.map(b => b.symbol), ['a', 'b'])
 })
 
-test('顶层命中退回上下文窗口而不是被丢弃', () => {
+test('顶层单行语句带上前后各 contextLines 行', () => {
   const lines = [
     'import a from "a"',   // 1
     'import b from "b"',   // 2
-    'const cfg = {',       // 3
-    '  port: 8080',        // 4
-    '}',                   // 5
+    'import c from "c"',   // 3
+    'const cfg = {',       // 4
+    '  port: 8080',        // 5
+    '}',                   // 6
+    'const done = 1',      // 7
   ]
-  // 第 2 行是 import，不属于任何符号
-  const blocks = blocksForFile({ path: 'x.js', lines, hitLines: [2], contextLines: 1, maxBlockLines: 200 })
+  // 第 4 行命中，contextLines=2：块要覆盖 2-6，让模型看清这行前后接了什么。
+  const blocks = blocksForFile({ path: 'x.js', lines, hitLines: [4], contextLines: 2, maxBlockLines: 200 })
   assert.equal(blocks.length, 1)
-  assert.equal(blocks[0].matchedBy, 'context')
   assert.equal(blocks[0].symbol, null)
+  assert.equal(blocks[0].startLine, 2)
+  assert.equal(blocks[0].endLine, 6)
   assert.match(blocks[0].body, /import b from/)
-  // 上下文窗口带前后行
-  assert.match(blocks[0].body, /import a from/)
+  assert.match(blocks[0].body, /port: 8080/)
+})
+
+test('跨行语句在 5 行上下文里能完整包含', () => {
+  const lines = [
+    'const before = 1',    // 1
+    'const list = [',      // 2
+    '  a,',                // 3
+    '  b,',                // 4  ← 命中
+    ']',                   // 5
+    'const after = 2',     // 6
+  ]
+  // 这条跨行声明判断不出语句边界（`b,` 以逗号结尾），按命中行上下各扩 5 行，
+  // 整条声明仍落在窗口内——这正是 5 行上下文要解决的事。
+  const blocks = blocksForFile({ path: 'x.js', lines, hitLines: [4], contextLines: 5, maxBlockLines: 200 })
+  assert.equal(blocks[0].startLine, 1)
+  assert.equal(blocks[0].endLine, 6)
+  assert.match(blocks[0].body, /const list = \[/)
+  assert.match(blocks[0].body, /\]/)
+})
+
+test('跨行语句判断不出边界时退回上下文窗口', () => {
+  const lines = [
+    'import {',            // 1
+    '  a,',                // 2
+    '  b,',                // 3
+    '} from "x"',          // 4
+    'const ok = 1',        // 5
+  ]
+  // 第 2 行在花括号 import 里：单独一行不是完整语句，给窗口而不是切半条。
+  const blocks = blocksForFile({ path: 'x.js', lines, hitLines: [2], contextLines: 1, maxBlockLines: 200 })
+  assert.equal(blocks[0].matchedBy, 'context')
+  assert.match(blocks[0].body, /import \{/)
 })
 
 test('相邻的孤立命中合并成一个窗口', () => {

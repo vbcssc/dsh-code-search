@@ -124,23 +124,58 @@ export function blocksForFile(input) {
     blocks.push(block)
   }
 
-  // 没有归到任何符号的命中：用上下文窗口，而不是丢弃。
+  // 没有归到任何符号的命中：以完整语句为锚，再向上下各扩 contextLines 行。
+  //
+  // 两层目的分开：语句边界（statementRange）保证跨行 import、多行对象字面量不被
+  // 窗口切半；扩展的行让模型看清这一行前后接了什么。只做前者会只剩一行、看不出
+  // 上下文；只做后者会把语句切开。
   const covered = new Set()
   for (const block of blocks) {
     for (const line of block.hitLines) covered.add(line)
   }
   const orphans = hitLines.filter(line => !covered.has(line))
-  const orphanRanges = mergeWindows(orphans, contextLines, lines.length)
 
-  for (const range of orphanRanges) {
+  const anchors = orphans.map(line => {
+    const span = statementRange(lines, line - 1)
+    return {
+      start: span === null ? line : span.startIndex + 1,
+      end: span === null ? line : span.endIndex + 1,
+      exact: span !== null,
+      hitLine: line,
+    }
+  })
+
+  const grown = anchors.map(anchor => ({
+    start: Math.max(1, anchor.start - contextLines),
+    end: Math.min(lines.length, anchor.end + contextLines),
+    // 只有"每条锚都精确到语句"时，合并后的块才敢说边界来自语句识别。
+    exact: anchor.exact,
+    hitLines: [anchor.hitLine],
+  }))
+  grown.sort((a, b) => a.start - b.start)
+
+  // 相邻或重叠的窗口连成一片，避免同一个函数体被切成几段重复输出。
+  const merged = []
+  for (const window of grown) {
+    const last = merged[merged.length - 1]
+    if (last !== undefined && window.start <= last.end + 1) {
+      last.end = Math.max(last.end, window.end)
+      last.hitLines.push(...window.hitLines)
+      last.exact = last.exact && window.exact
+    } else {
+      merged.push({ ...window, hitLines: [...window.hitLines] })
+    }
+  }
+
+  for (const range of merged) {
     blocks.push({
       path,
       symbol: null,
       kind: null,
-      matchedBy: 'context',
+      matchedBy: range.exact ? 'statement' : 'context',
       startLine: range.start,
       endLine: range.end,
-      hitLines: orphans.filter(line => line >= range.start && line <= range.end),
+      hitLines: range.hitLines.sort((a, b) => a - b),
       lead: '',
       body: '',
       note: '',
@@ -177,6 +212,69 @@ export function blocksForFile(input) {
     })
   }
   return result
+}
+
+/**
+ * 命中行所在的完整语句范围（0 基，闭区间）。
+ *
+ * 无符号命中（import、常量赋值、对象属性、测试回调里的一行）与其给上下各 6 行
+ * 的窗口，不如原样返回那条语句——模型要的就是这一行，多给的十行是噪音。
+ *
+ * 只认**单行完整**的语句：括号与引号在行内平衡，且不以续行符号结尾。跨行语句
+ * （花括号 import、多行对象字面量、折行参数表）一律返回 null，由调用方退回上下文
+ * 窗口：把一条跨行语句切一半，比多给几行上下文更糟。
+ *
+ * @param {string[]} lines - 文件全部行。
+ * @param {number} index - 0 基命中行下标。
+ * @returns {{startIndex: number, endIndex: number}|null} 语句范围；不确定时为 null。
+ */
+export function statementRange(lines, index) {
+  const line = lines[index]
+  if (line === undefined) return null
+  const trimmed = line.trim()
+  if (trimmed.length === 0) return null
+  // 注释行本身不成语句。
+  if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return null
+  // 括号或引号没有在这一行闭合：语句跨行。
+  if (!isBalanced(trimmed)) return null
+  // 以续行符号结尾：语句还没写完（`,`、运算符、`(`、`{`、`\`）。
+  // 分号与普通结尾不算。逗号结尾在对象字面量里是完整的属性，但无法与
+  // 跨行参数表区分，按"不确定"处理。
+  if (/[,([{\\+*/=&|?:.]$/.test(trimmed)) return null
+  return { startIndex: index, endIndex: index }
+}
+
+/**
+ * 一行里的括号、方括号、花括号与引号是否都成对闭合。
+ *
+ * 只做单行判断，因此字符串跨行（模板字面量）会被判成不平衡——那正是"不确定"
+ * 该走的路径。
+ *
+ * @param {string} text - 单行文本。
+ * @returns {boolean} 是否平衡。
+ */
+function isBalanced(text) {
+  let round = 0
+  let square = 0
+  let curly = 0
+  let quote = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (quote !== '') {
+      if (c === '\\') { i += 1; continue }
+      if (c === quote) quote = ''
+      continue
+    }
+    if (c === '"' || c === "'" || c === '`') { quote = c; continue }
+    if (c === '(') round += 1
+    else if (c === ')') round -= 1
+    else if (c === '[') square += 1
+    else if (c === ']') square -= 1
+    else if (c === '{') curly += 1
+    else if (c === '}') curly -= 1
+    if (round < 0 || square < 0 || curly < 0) return false
+  }
+  return quote === '' && round === 0 && square === 0 && curly === 0
 }
 
 /**
