@@ -222,7 +222,10 @@ test('void 表达式语句仍被排除（JS 侧不退化）', () => {
 
 test('多词返回类型被识别（static / const char * / unsigned int）', () => {
   assert.equal(declarationOf('static void helper(int a)', 'c')?.symbol, 'helper')
-  assert.equal(declarationOf('const char *name_of(int x)', 'js')?.symbol, 'name_of')
+  assert.equal(declarationOf('const char *name_of(int x)', 'c')?.symbol, 'name_of')
+  // 同一行在 JS 里是变量声明（`const char` 后面跟 `*name_of(` 不成立），不该认。
+  // 这正是按语言分派后 C 的写法不再污染 JS 分支的证据。
+  assert.equal(declarationOf('const char *name_of(int x)', 'js'), null)
   assert.equal(declarationOf('unsigned int counter_add(void)', 'c')?.symbol, 'counter_add')
   assert.equal(declarationOf('static int state_machine_step(void)', 'c')?.symbol, 'state_machine_step')
 })
@@ -361,4 +364,34 @@ test('Rust 的元组结构与单元结构都能识别', () => {
 test('未知语言一律不产生符号', () => {
   assert.equal(declarationOf('function foo() {', null), null)
   assert.equal(declarationOf('function foo() {', 'cobol'), null)
+})
+
+// ── `const x = (...)` 不能一律当箭头函数 ──
+//
+// 真实案例：workspace.spec.ts 里 `const workspace = (await h.registry.init(dir))!`
+// 被认成函数 `workspace`，块覆盖了后面 5 行测试语句，模型看到标着函数名的
+// 块却是几条语句。
+
+test('括号表达式不被当成箭头函数', () => {
+  assert.equal(declarationOf('const workspace = (await h.registry.initializeDefault(dir))!', 'ts'), null)
+  assert.equal(declarationOf('const v = (await ctx.stat(scope, "a.docx", signal)).version', 'ts'), null)
+  assert.equal(declarationOf('const o = (fn(a).filter(row => row.id === "x"))', 'ts'), null)
+})
+
+test('箭头函数仍然被识别，含跨行参数表与返回类型标注', () => {
+  assert.deepEqual(declarationOf('const handler = (a) => {', 'ts'), { symbol: 'handler', kind: 'function' })
+  // 参数表跨行：首行只剩一个 `(`，放行让调用方去数括号。
+  assert.deepEqual(declarationOf('const search = (', 'ts'), { symbol: 'search', kind: 'function' })
+  // 返回类型标注夹在参数表与 `=>` 之间。
+  assert.equal(declarationOf('const parseConfig = (input: object): Config => new X(input)', 'ts')?.symbol, 'parseConfig')
+})
+
+test('带类型标注的 const 声明不被当成函数', () => {
+  // 通用兜底会把 `readonly (` 看成"类型 + 名字 + 左括号"。
+  const lines = [
+    'const cases: readonly (readonly [string, readonly unknown[], string])[] = [',
+    'const NO_ATTACHMENTS: readonly (ImageBlock | FileBlock)[] = Object.freeze([])',
+    'const types: readonly [string, CodeFileType][] = []',
+  ]
+  for (const line of lines) assert.equal(declarationOf(line, 'ts'), null, line)
 })

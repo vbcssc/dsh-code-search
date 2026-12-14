@@ -108,6 +108,72 @@ const GENERIC_BLOCKED_KEYWORDS = new Set(['typedef'])
 const ANONYMOUS_SYMBOL = '(anonymous)'
 
 /**
+ * `const x = (...)` 右边到底是箭头函数还是普通表达式。
+ *
+ * `=` 后面跟 `(` 有两种完全不同的东西：
+ *   - `const search = (query: string): Promise<X> => ...`  箭头函数的参数表
+ *   - `const workspace = (await h.registry.init(dir))!`    括号表达式
+ *
+ * 只靠"等号后是左括号"分不开。判据是括号里装的东西：参数表里只会出现标识符、
+ * 类型标注、默认值和解构，不会出现 `await` / `new` / 字面量这类表达式关键字。
+ * 参数表跨多行书写时，首行只剩一个 `(`，此时无法判断，按"是箭头函数"放行
+ * ——放过一个真函数比漏掉它更糟，而跨行参数表在真实代码里很常见。
+ *
+ * @param {string} rest - 等号右侧的文本（已去掉行尾）。
+ * @returns {boolean} 是否像箭头函数的参数表。
+ */
+function looksLikeArrowParams(rest) {
+  const open = rest.indexOf('(')
+  if (open === -1) return false
+  // 从 `(` 开始配对，找到与它匹配的 `)`。不能取 lastIndexOf：右值本身可能带
+  // 嵌套括号（`(fn(a).filter(x => y))`），那样会取到内层的。
+  let depth = 0
+  let close = -1
+  for (let i = open; i < rest.length; i += 1) {
+    const c = rest[i]
+    if (c === '(') depth += 1
+    else if (c === ')') {
+      depth -= 1
+      if (depth === 0) { close = i; break }
+    }
+  }
+  // 括号没有在这一行闭合（跨行参数表）：放行。
+  if (close === -1) return true
+  // 最硬的判据：参数表闭合后（可能隔着返回类型标注）跟 `=>` 才是箭头函数。
+  // `(await x)!`、`(fn(a).filter(...))` 闭合后跟的是 `!`、`.`、`;` 或行尾。
+  const tail = rest.slice(close + 1).trim()
+  if (/^(?::[^=]+)?=>/.test(tail)) return true
+  // 闭合后还有别的内容（`!`、`.foo`、`;`）说明这是括号表达式，不是参数表。
+  // 空尾例外：`const f = (a)` 这种不完整行仍按参数表处理，让调用方去数括号。
+  if (tail.length > 0 && !tail.startsWith('{')) return false
+  // 到这里是"括号闭合后就是行尾"。它可能是跨行参数表被截断，也可能是
+  // `(fn(a).filter(x => y))` 这种整行完整的括号表达式。区别在于括号里有没有
+  // 箭头或逗号分隔的形参：形参表里不会出现 `=>`，而回调式括号表达式会有。
+  const inner = rest.slice(open + 1, close)
+  if (/=>/.test(inner)) return false
+  if (/(?:^|[^\w$])(?:await|yield|new|typeof|delete|void|this|super)\b/.test(inner)) return false
+  return true
+}
+
+/**
+ * `const x = ...` 的右值是不是函数。
+ *
+ * 只有右值以 `(` 开头时才需要确认——其余（`= function`、`= foo =>`、`= async (`）
+ * 由正则本身已经排除了别的可能。
+ *
+ * @param {string} line - 源码行。
+ * @returns {boolean} 是否像函数定义。
+ */
+function arrowAssignmentGuard(line) {
+  const assign = line.indexOf('=')
+  if (assign === -1) return true
+  // `=>` 不是赋值；`const f = a => b` 的右值是标识符，不需要确认。
+  const rest = line.slice(assign + 1).trimStart()
+  if (!rest.startsWith('(')) return true
+  return looksLikeArrowParams(rest)
+}
+
+/**
  * 按语言分组的声明模式。
  *
  * 每条模式第一个捕获组是符号名（或用 `symbol` 字段直接给名字）。组内顺序即优先级。
@@ -123,14 +189,14 @@ const ANONYMOUS_SYMBOL = '(anonymous)'
 const LANGUAGE_PATTERNS = {
   js: [
     { re: /(?:^|\s)(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/, kind: 'function' },
-    { re: /(?:^|\s)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/, kind: 'function' },
+    { re: /(?:^|\s)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/, kind: 'function', guard: arrowAssignmentGuard },
     { re: /^\s*(?:async\s+)?(?:get\s+|set\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{\s*$/, kind: 'method' },
     { re: /(?:^|\s)(?:export\s+)?(?:default\s+)?class\s+(?!extends\b)([A-Za-z_$][\w$]*)/, kind: 'class' },
     { re: /(?:^|\s)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*class\b/, kind: 'class' },
   ],
   ts: [
     { re: /(?:^|\s)(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/, kind: 'function' },
-    { re: /(?:^|\s)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/, kind: 'function' },
+    { re: /(?:^|\s)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/, kind: 'function', guard: arrowAssignmentGuard },
     { re: /^\s*(?:async\s+)?(?:get\s+|set\s+)?(?:static\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{\s*$/, kind: 'method' },
     { re: /(?:^|\s)(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(?!extends\b)([A-Za-z_$][\w$]*)/, kind: 'class' },
     { re: /(?:^|\s)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*class\b/, kind: 'class' },
@@ -357,9 +423,11 @@ export function declarationOf(line, language = null) {
   const trimmed = line.trimStart()
   if (trimmed.startsWith('#') || trimmed.startsWith('//') || trimmed.startsWith('*')) return null
 
-  for (const { re, kind, symbol } of patterns) {
+  for (const { re, kind, symbol, guard } of patterns) {
     const match = re.exec(line)
     if (match === null) continue
+    // `guard` 做正则之外的语义确认：有些形态正则可以匹配，但要看内容才判得准。
+    if (guard !== undefined && !guard(line, match)) continue
     // 模式可以自带符号名（匿名结构体这类没有捕获组的），否则取第一个捕获组。
     if (symbol !== undefined) return { symbol, kind }
     if (match[1] !== undefined) return { symbol: match[1], kind }
@@ -379,6 +447,11 @@ export function declarationOf(line, language = null) {
   // 用哪张表由语言决定：`void` 在 JS 里是语句前缀，在 C 里是返回类型。
   const prefixes = language === 'c' || language === 'cpp' ? C_STATEMENT_PREFIXES : STATEMENT_PREFIXES
   if (word !== undefined && prefixes.has(word)) return null
+  // JS/TS 的 `const`/`let`/`var` 是变量声明，不是"返回类型 + 名字 + ("。
+  // 放它们进通用兜底，`const X: readonly (A | B)[] = [...]` 会被认成名字叫
+  // `readonly` 的函数。真正的函数定义已由上面的箭头函数模式认走了。
+  if ((language === 'js' || language === 'ts') && word !== undefined
+    && (word === 'const' || word === 'let' || word === 'var')) return null
   const head = HEAD_PATTERN.exec(line)
   if (head?.[2] !== undefined) return { symbol: head[2], kind: 'function' }
   const constructor = CONSTRUCTOR_PATTERN.exec(line)
