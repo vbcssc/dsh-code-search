@@ -232,7 +232,12 @@ async function executeOverview(context) {
     const lines = await readFileLines(ctx.fs, path, run.workdir, signal, caps.maxFileBytes ?? 4 * 1024 * 1024)
     // 把命中行交给概览：符号表围绕命中位置取，而不是从文件头列。
     const symbols = overviewOfFile({ path, lines, hitLines, options: { maxSymbols: caps.maxSymbolsPerFile } })
-    files.push({ path, symbols, hitCount: hitLines.length })
+    // 无符号文件（文档、配置、符号识别失败的代码）没有符号可列，改列命中行原文，
+    // 否则模型只知道"这里有命中"，不知道命中什么，还得再调一次 blocks。
+    const hits = lines === undefined
+      ? []
+      : hitLines.map(line => ({ line, text: lines[line - 1] ?? '' }))
+    files.push({ path, symbols, hitCount: hitLines.length, hits })
   }
   return {
     text: renderOverview(files, { maxSymbolsPerFile: caps.maxSymbolsPerFile }),

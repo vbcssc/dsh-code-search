@@ -83,10 +83,31 @@ export function blockHeader(block) {
 }
 
 /**
- * 渲染结构概览。
+ * 无符号文件里命中行预览的最大字符数。
  *
- * @param {Array<{path: string, hitCount?: number, symbols: Array<{symbol: string, kind: string, startLine: number, endLine: number, containsHit?: boolean}>}>} files - 每文件的符号表。
- * @param {{maxSymbolsPerFile?: number}} [options] - 每文件符号上限。
+ * 压缩过的 JSON、长行 README 一条就能占满一屏。截断后模型仍能看出"这行是什么"，
+ * 需要全文时它自己会去 `read`。
+ */
+const PREVIEW_MAX_CHARS = 200
+
+/**
+ * 单个无符号文件最多预览多少条命中。
+ *
+ * `pnpm-lock.yaml` 这类文件一个包名能命中几十处，全列出来会淹没整个概览，而模型
+ * 看前几行就知道这个文件是什么、命中长什么样。超出部分只报数量。
+ */
+const PREVIEW_MAX_HITS = 10
+
+/**
+ * 渲染符号概览：每个文件一段，列出符号清单；无符号文件改为列出命中行原文。
+ *
+ * 无符号文件（`.md`/`.json`/`.yml` 这类，以及符号识别失败的代码文件）没有符号
+ * 可列。此时只写「未检测到符号」对模型毫无用处——它知道这个文件有命中，却不知
+ * 道命中的是什么，只能再调一次 `view: 'blocks'`。改为直接给出命中行原文：仍然
+ * 不返回上下文，但足够判断这个文件值不值得读。
+ *
+ * @param {Array<object>} files - 每个文件的 `{ path, symbols, hitCount, hits }`。
+ * @param {object} [options] - `maxSymbolsPerFile` 同时限制符号条数与命中预览条数。
  * @returns {string} 概览文本。
  */
 export function renderOverview(files, options = {}) {
@@ -96,7 +117,7 @@ export function renderOverview(files, options = {}) {
   for (const file of files) {
     const hits = file.hitCount === undefined ? '' : `  （${file.hitCount} 处命中）`
     if (file.symbols.length === 0) {
-      sections.push(`${file.path}${hits}\n  （未检测到符号）`)
+      sections.push(`${file.path}${hits}\n${renderHitPreview(file.hits ?? [], maxPerFile)}`)
       continue
     }
     const shown = file.symbols.slice(0, maxPerFile)
@@ -111,6 +132,30 @@ export function renderOverview(files, options = {}) {
     sections.push(`${file.path}${hits}\n${rows.join('\n')}`)
   }
   return sections.join('\n\n')
+}
+
+/**
+ * 无符号文件的命中行预览，格式与 `blocks` 视图一致（行号 + `★` + 原文）。
+ *
+ * @param {Array<{line: number, text: string}>} hits - 命中行及其原文。
+ * @param {number} maxPerFile - 最多显示多少条。
+ * @returns {string} 缩进好的预览行；没有任何命中时为「未检测到符号」。
+ */
+function renderHitPreview(hits, maxPerFile) {
+  if (hits.length === 0) return '  （未检测到符号）'
+  const limit = Math.min(maxPerFile, PREVIEW_MAX_HITS)
+  const width = lineNumberWidth(hits[hits.length - 1].line)
+  const shown = hits.slice(0, limit)
+  const rows = shown.map(hit => {
+    const text = hit.text.length > PREVIEW_MAX_CHARS
+      ? `${hit.text.slice(0, PREVIEW_MAX_CHARS)}…`
+      : hit.text
+    return `  ${String(hit.line).padStart(width)}★${text}`
+  })
+  if (hits.length > shown.length) {
+    rows.push(`  … 另有 ${hits.length - shown.length} 处命中未显示`)
+  }
+  return rows.join('\n')
 }
 
 /**

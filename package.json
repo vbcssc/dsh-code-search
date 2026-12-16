@@ -44,6 +44,6 @@
   ],
   "license": "MIT",
   "scripts": {
-    "test": "node --test tests/symbols.test.mjs tests/aggregate.test.mjs tests/integration.test.mjs tests/resolve-binary.test.mjs tests/inject.test.mjs tests/args.test.mjs tests/cli.test.mjs"
+    "test": "node --test tests/symbols.test.mjs tests/aggregate.test.mjs tests/render.test.mjs tests/integration.test.mjs tests/resolve-binary.test.mjs tests/inject.test.mjs tests/args.test.mjs tests/cli.test.mjs"
   }
 }
